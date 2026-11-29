@@ -1,6 +1,6 @@
 ---
 name: start-issue
-description: Set up this Claude session to work one issue in its own git worktree — confirm the issue (GitHub or Linear), check the user's existing branch, create the worktree on it through the `using-git-worktrees` skill, move in, then run `write-prd` on the issue. Use when the user wants to start an issue in a worktree, work several issues in parallel, or says "start issue 42", "start LIN-123 on feat/x", "set up a worktree for this issue", "new worktree for my branch", "spin up a workspace for this ticket", or invokes /start-issue. Requires a branch the user already created (never main/master) and a session dedicated to that one issue. Never creates a branch. Stops after the PRD and leaves a hand-off record that `/work-issue` requires to continue the issue.
+description: Set up this Claude session to work one issue in its own git worktree — confirm the issue (GitHub or Linear), check the user's existing branch, create the worktree on it through the `using-git-worktrees` skill, mark the issue In Progress in the tracker, move in, then run `write-prd` on the issue. Use when the user wants to start an issue in a worktree, work several issues in parallel, or says "start issue 42", "start LIN-123 on feat/x", "set up a worktree for this issue", "new worktree for my branch", "spin up a workspace for this ticket", or invokes /start-issue. Requires a branch the user already created (never main/master) and a session dedicated to that one issue. Never creates a branch. Stops after the PRD and leaves a hand-off record that `/work-issue` requires to continue the issue.
 ---
 
 # Start an issue in its own worktree
@@ -29,8 +29,9 @@ mixed into one session.
 - [ ] Step 2 — Resolve the issue
 - [ ] Step 3 — Check the branch
 - [ ] Step 4 — Create the worktree through `using-git-worktrees`
-- [ ] Step 5 — Move in and report
-- [ ] Step 6 — Write the PRD through `write-prd`
+- [ ] Step 5 — Mark the issue In Progress
+- [ ] Step 6 — Move in and report
+- [ ] Step 7 — Write the PRD through `write-prd`
 
 ---
 
@@ -91,7 +92,41 @@ Run Steps 2 and 3 (project setup, baseline tests) inside the new worktree.
 Follow that skill to the end. If it creates the worktree on a branch other than `$BRANCH`,
 stop and report it. Never `--force` anything.
 
-### Step 5 — Move in and report
+### Step 5 — Mark the issue In Progress
+
+Do this only once the worktree exists. An earlier stop — a closed issue, a missing branch, a
+failed setup — must leave the tracker alone.
+
+- **Linear:** set the issue's state to `In Progress` with the Linear MCP tools' `save_issue`
+  (`save_issue({ issue: "<ID>", state: "In Progress" })`). If the team named the started state
+  differently, use theirs. If the tools are not connected, ask the user to change it and
+  continue.
+- **GitHub:** an issue has no status of its own; `In Progress` lives on its item in a GitHub
+  Project. List the projects that hold the issue:
+
+  ```bash
+  repo="<owner>/<repo>"; n=<number>
+  gh issue view "$n" -R "$repo" --json projectItems \
+    --jq '.projectItems[] | "\(.title) — \(.status.name)"'
+  ```
+
+  If exactly one project comes back, resolve its number and set the field:
+
+  ```bash
+  owner="${repo%%/*}"; project="<project title>"; url="<issue url>"
+  num="$(gh project list --owner "$owner" --format json \
+    --jq ".projects[] | select(.title == \"$project\") | .number")"
+  gh project item-edit "$num" --owner "$owner" --url "$url" \
+    --field Status --value "In Progress"
+  ```
+
+  If several come back, stop and ask which one to update. If none come back, the issue has no
+  project status: ask whether to continue without one rather than inventing a project, label or
+  field. If the project belongs to another owner, the lookup comes back empty — ask for the
+  owner. If the edit fails because the field or the option is spelled differently, report the
+  project's actual options and ask. Never add a label instead.
+
+### Step 6 — Move in and report
 
 From now on, run every command and file edit in the worktree. `cd` there in Bash and use
 absolute paths under it for the Read, Edit and Write tools. The main checkout is no longer this
@@ -103,6 +138,7 @@ Report:
 Issue:     <ID> — <title> (<url>)
 Branch:    <branch>
 Worktree:  <absolute path>
+Status:    <In Progress on the tracker | unchanged, with the reason>
 Baseline:  <tests passing | failures, as reported by using-git-worktrees>
 ```
 
@@ -118,7 +154,7 @@ jq -n --arg issue "<ID>" --arg tracker "<github|linear>" --arg title "<title>" -
   > "$(git rev-parse --absolute-git-dir)/start-issue.json"
 ```
 
-### Step 6 — Write the PRD
+### Step 7 — Write the PRD
 
 Still inside the worktree, invoke the `write-prd` skill with the Skill tool on the issue from
 Step 2. Pass the issue ID, title and URL in `args` so it does not ask for them again. Follow
@@ -146,3 +182,5 @@ code until the user asks.
   Step 3, not from the error.
 - Branch names with `/` (`feat/x`) give a nested worktree path (`.worktrees/feat/x`). That is
   expected.
+- A GitHub issue has no status outside a Project: `gh project item-edit` edits the project item,
+  not the issue, and `gh` needs the `project` token scope to run it (`gh auth refresh -s project`).

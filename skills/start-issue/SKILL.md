@@ -1,6 +1,6 @@
 ---
 name: start-issue
-description: Set up this Claude session to work one issue — confirm it (GitHub or Linear), get its workspace ready, mark it In Progress, then run `write-prd` and leave the hand-off record `/work-issue` requires. By default it creates an isolated worktree on a branch the user already created; when the user explicitly asks to work on `main` ("on main", "in the main checkout", "no worktree"), it runs in place on the default branch in the main checkout instead — clean tree, no branch switching. Use when the user wants to start an issue, work several issues in parallel, or says "start issue 42", "start LIN-123 on feat/x", "set up a worktree for this issue", "work this one on main", "spin up a workspace for this ticket", or invokes /start-issue. Requires a session dedicated to that one issue. Never creates a branch. Stops after the PRD. Does not start a PR review — that is `/start-pr-review`.
+description: Set up this Claude session to work one issue — confirm it (GitHub or Linear), get its workspace ready, mark it In Progress, then write the PRD through the `planner` subagent (in-session only when the harness has no planner) and leave the hand-off record `/work-issue` requires. By default it creates an isolated worktree on a branch the user already created; when the user explicitly asks to work on `main` ("on main", "in the main checkout", "no worktree"), it runs in place on the default branch in the main checkout instead — clean tree, no branch switching. Use when the user wants to start an issue, work several issues in parallel, or says "start issue 42", "start LIN-123 on feat/x", "set up a worktree for this issue", "work this one on main", "spin up a workspace for this ticket", or invokes /start-issue. Requires a session dedicated to that one issue. Never creates a branch. Stops after the PRD. Does not start a PR review — that is `/start-pr-review`.
 ---
 
 # Start an issue in a worktree or in place
@@ -39,7 +39,7 @@ and two issues mixed into one session.
 - [ ] Step 4 — Prepare the workspace: worktree or in place
 - [ ] Step 5 — Mark the issue In Progress
 - [ ] Step 6 — Move in and report
-- [ ] Step 7 — Write the PRD
+- [ ] Step 7 — Write the PRD through `planner`
 
 ---
 
@@ -203,14 +203,49 @@ jq -n --arg issue "<ID>" --arg tracker "<github|linear>" --arg title "<title>" -
   > "$(git rev-parse --absolute-git-dir)/start-issue.json"
 ```
 
-### Step 7 — Write the PRD
+### Step 7 — Write the PRD through `planner`
 
-Still in the workspace — the worktree, or the main checkout in place — invoke the `write-prd`
-skill with the Skill tool on the issue from Step 2. Pass the issue ID, title and URL in `args`
-so it does not ask for them again. Follow that skill to the end, including its review with the
-user.
+Still in the workspace — the worktree, or the main checkout in place — the PRD is written by the
+`planner` agent: it runs `write-prd` in a fresh context on the planning model, and this session
+keeps only its report. When the harness's delegation tool lists no `planner` agent, invoke
+`write-prd` here with the Skill tool instead, passing the issue ID, title and URL in `args`, and
+say that you fell back. A missing planner is a fallback, not a stop — unlike a missing verifier
+under `/work-issue`.
 
-When `write-prd` hands off, store the PRD's absolute path in the record:
+1. **Choose the path.** `write-prd` Step 4 would ask where to save; the agent cannot ask, so ask
+   here with `AskUserQuestion`, offering the paths that skill proposes and recommending
+   `docs/prd/<YYYY-MM-DD>-<slug>.md` inside the workspace. The answer is an absolute path inside
+   the workspace.
+2. **Delegate.** Under Claude Code, the Agent tool with `subagent_type: planner`; under OpenCode,
+   the `subagent` tool with agent `planner`. Keep the agent ID from the spawn result: answers and
+   change requests go back to that agent.
+
+   ```
+   Task:      prd
+   Issue:     <absolute issue URL>
+   PRD:       none
+   Worktree:  <absolute path>
+   Output:    <absolute path inside Worktree>
+   ```
+
+3. **Relay its questions and check its report.**
+   - `NEEDS_INPUT — <question · options>` — ask the user with `AskUserQuestion` using those
+     options, then `SendMessage` the same agent: `Answer: <question> → <answer>`. The interview
+     arrives one question per round; relay every round, and never answer one yourself.
+   - `OK` — show the report unchanged. Confirm `git status --short` lists nothing but `Output:`
+     and files the session already had; the agent writes that one path only.
+   - `BLOCKED — <reason>` — stop and report it; no PRD exists and the record stays `"prd": null`.
+   - The agent cannot be resumed — delegate a new `planner` with the five lines plus the
+     `Answer:` line, and say so.
+4. **Run the review here.** `Task: prd` stops after `write-prd` Step 5's self-review, so this
+   session runs Step 6: read the PRD, post the save path and its section map as that step shows,
+   and ask for changes as an open prompt, never with `AskUserQuestion`. Send each round back to
+   the same agent as `Change: <request>`; it rewrites the same `Output:` and returns the full
+   report again. Re-present the map and repeat until the user gives an explicit yes. Do not paste
+   the PRD into the conversation. When you fell back, `write-prd`'s own Step 6 runs instead,
+   unchanged.
+
+When the PRD is approved, store its absolute path in the record:
 
 ```bash
 f="$(git rev-parse --absolute-git-dir)/start-issue.json"

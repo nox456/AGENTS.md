@@ -1,15 +1,16 @@
 ---
 name: work-issue
-description: Run the development workflow on one issue from the implementation plan onward — plan in this session, hand each plan phase to the implementer subagent while this session keeps the loop and waits on the user's commits, then delegate tests, mutation testing and both reviews to isolated subagents (tester, mutation-tester, code-reviewer, refactor-reviewer) so no verifier grades code it wrote, relay every question they return, fix the findings code-review first, and attach the plan to the issue. Use after `/start-issue` has written the PRD, or when the user says "work this issue", "run the workflow on it", "take it from plan to review", "continue the issue", "do the rest of the workflow", or invokes /work-issue. Only continues an issue that `/start-issue` set up in this worktree, and refuses otherwise. Not for one step run by hand — `/code-review`, `/write-tests`, `/mutation-testing` and `/refactor-review` still run in-session on their own.
+description: Run the development workflow on one issue from the implementation plan onward — plan through the `planner` subagent (in-session only when the harness has no planner), hand each plan phase to the implementer subagent while this session keeps the loop and waits on the user's commits, then delegate tests, mutation testing and both reviews to isolated subagents (tester, mutation-tester, code-reviewer, refactor-reviewer) so no verifier grades code it wrote, relay every question they return, fix the findings code-review first, and attach the plan to the issue. Use after `/start-issue` has written the PRD, or when the user says "work this issue", "run the workflow on it", "take it from plan to review", "continue the issue", "do the rest of the workflow", or invokes /work-issue. Only continues an issue that `/start-issue` set up in this worktree, and refuses otherwise. Not for one step run by hand — `/code-review`, `/write-tests`, `/mutation-testing` and `/refactor-review` still run in-session on their own.
 ---
 
 # Work an issue through the workflow
 
-Runs the `AGENTS.md` "Development workflow" from step 2 to the end on one issue. Planning, the
-phase loop and fixes run here, because they need the user mid-run. Each plan phase is written by
-the `implementer` agent, so this session holds one report per phase, never the phase's files and
-diffs. Every verifier runs in a subagent that did not write the code: the `tester`,
-`mutation-tester`, `code-reviewer` and `refactor-reviewer` agents. All five live in
+Runs the `AGENTS.md` "Development workflow" from step 2 to the end on one issue. The
+implementation plan is written by the `planner` agent, so this session keeps only its report;
+the phase loop and fixes run here, because they need the user mid-run. Each plan phase is written
+by the `implementer` agent, so this session holds one report per phase, never the phase's files
+and diffs. Every verifier runs in a subagent that did not write the code: the `tester`,
+`mutation-tester`, `code-reviewer` and `refactor-reviewer` agents. All six live in
 `~/.claude/agents/` under Claude Code and `~/.config/opencode/agents/` under OpenCode, each
 wrapping its skill, and this skill is the only path that delegates them.
 
@@ -18,12 +19,14 @@ wrapping its skill, and this skill is the only path that delegates them.
 - **Only issues `/start-issue` set up.** Its hand-off record in the worktree's git directory is
   the gate (Step 1). Without it, stop and send the user to `/start-issue`. Never create or edit
   the record to get past the gate; the only edit allowed is Step 3 adding the plan path.
-- **Phases and verifiers are delegated, never run here.** Each plan phase goes to `implementer`;
-  tests, mutation and both reviews go to their agents. If an agent type is missing from the
-  harness's delegation tool (Claude Code's Agent tool, OpenCode's `subagent` tool), stop and
-  tell the user to run `./install.sh` in their agent-config repo. Never fall back to running the
-  skill in this session: a verifier would lose the independence it exists for, and a phase would
-  fill this session with every file and diff it touches.
+- **Planning, phases and verifiers are delegated, never run here.** The plan goes to `planner`;
+  each plan phase to `implementer`; tests, mutation and both reviews to their agents. If a
+  verifier or `implementer` is missing from the harness's delegation tool (Claude Code's Agent
+  tool, OpenCode's `subagent` tool), stop and tell the user to run `./install.sh` in their
+  agent-config repo. Never fall back to running that skill in this session: a verifier would lose
+  the independence it exists for, and a phase would fill this session with every file and diff it
+  touches. **The planner is the one exception:** it is additive, so when the harness lists no
+  `planner`, Step 3 runs `write-implementation-plan` here and says that it fell back.
 - **The user picks the optional steps; required steps always run.** `write-tests` and
   `refactor-review` are optional. `mutation-testing` is required whenever `write-tests` ran.
   `code-review` and "Attach docs" are always required (Step 2).
@@ -45,7 +48,7 @@ wrapping its skill, and this skill is the only path that delegates them.
 
 - [ ] Step 1 — Resolve the issue, worktree, documents and base
 - [ ] Step 2 — Agree on the steps to run
-- [ ] Step 3 — Plan here, implement through `implementer`
+- [ ] Step 3 — Plan through `planner`, implement through `implementer`
 - [ ] Step 4 — Tests: audit, selection, write (if chosen)
 - [ ] Step 5 — Mutation testing (whenever Step 4 ran)
 - [ ] Step 6 — Both reviews, in parallel
@@ -104,18 +107,49 @@ which required step that leaves out and ask whether to drop it.
 
 | This skill | Runs | Rule | Where |
 | --- | --- | --- | --- |
-| Step 3 | `write-implementation-plan`, `implementation-loop` | Required, unless already done | Plan here · phases in `implementer` |
+| Step 3 | `write-implementation-plan` in `planner`, `implementation-loop` | Required, unless already done | Plan in `planner` · phases in `implementer` |
 | Step 4 | `write-tests` | Optional | `tester` agent, two passes |
 | Step 5 | `mutation-testing` | Required if Step 4 ran | `mutation-tester` agent |
 | Step 6 | `code-review` + `refactor-review` | CR required · RR optional | Both agents, one message |
 | Step 7 | `fix-review-findings` | When the user picks findings | Here |
 | Step 8 | Attach docs | Required | Here, after asking |
 
-### Step 3 — Plan here, implement through `implementer`
+### Step 3 — Plan through `planner`, implement through `implementer`
 
-- No plan yet → invoke `write-implementation-plan` with the Skill tool, passing the PRD path
-  and the issue. Follow it to the end, including where it asks to save the plan. Then store the
-  plan's absolute path in the record, so a later session resumes from it:
+- No plan yet → the plan is written by the `planner` agent: it runs `write-implementation-plan`
+  in a fresh context on the planning model, and this session keeps only its report. When the
+  harness's delegation tool lists no `planner` agent, invoke `write-implementation-plan` here
+  with the Skill tool instead, passing the PRD path and the issue, follow it to the end, and say
+  that you fell back. A missing planner is a fallback, not a stop — unlike a missing verifier or
+  `implementer`.
+
+  1. **Choose the path.** `write-implementation-plan` Step 4 would ask where to save; the agent
+     cannot ask, so ask here with `AskUserQuestion`, offering the paths that skill proposes and
+     recommending its first choice. The answer is an absolute path inside the workspace.
+  2. **Delegate.** Under Claude Code, the Agent tool with `subagent_type: planner`; under
+     OpenCode, the `subagent` tool with agent `planner`. Take `Issue:` from the record's `url`.
+     Keep the agent ID from the spawn result: answers and change requests go back to that agent.
+
+     ```
+     Task:      plan
+     Issue:     <absolute issue URL>
+     PRD:       <absolute path | none>
+     Worktree:  <absolute path>
+     Output:    <absolute path inside Worktree>
+     ```
+
+  3. **Relay its questions and check its report.**
+     - `NEEDS_INPUT — <question · options>` — ask the user with `AskUserQuestion` using those
+       options, then `SendMessage` the same agent: `Answer: <question> → <answer>`. Never answer
+       one yourself.
+     - `OK` — show the report unchanged. Confirm `git status --short` lists nothing but `Output:`
+       and files the session already had; the agent writes that one path only.
+     - `BLOCKED — <reason>` — stop and report it; no plan exists and the record stays
+       `"plan": null`.
+     - The agent cannot be resumed — delegate a new `planner` with the five lines plus the
+       `Answer:` line, and say so.
+
+  Then store the plan's absolute path in the record, so a later session resumes from it:
 
   ```bash
   f="$(git rev-parse --absolute-git-dir)/start-issue.json"
@@ -253,7 +287,7 @@ The first line of every agent's final message is its RESULT line:
 | RESULT | Do |
 | --- | --- |
 | `OK` | Show the report unchanged and move to the next step. An `implementer` report is cross-checked and reported as `references/implementation-phases.md` says |
-| `NEEDS_INPUT — <question · options>` | Ask the user with `AskUserQuestion`, using those options. Then delegate again, with the missing input line filled in (`Selection:`, `Budget:`, `Code review:`) or `Answer: <question> → <user's answer>` appended. An `implementer` is resumed with `SendMessage` instead, since it may have edited files already |
+| `NEEDS_INPUT — <question · options>` | Ask the user with `AskUserQuestion`, using those options. Then delegate again, with the missing input line filled in (`Selection:`, `Budget:`, `Code review:`) or `Answer: <question> → <user's answer>` appended. An `implementer` or `planner` is resumed with `SendMessage` instead, since it may have edited files already |
 | `BLOCKED — <reason · where it looked>` | Stop the chain. Report the reason, and ask whether to fix the cause and retry, or skip the step if it is optional. A required step is never skipped. **Exception:** blocked because the worktree has no installed dependencies → don't ask; park with `worktree-temp-task` and re-delegate, as in Step 5 |
 
 A message with no RESULT line counts as `BLOCKED — agent returned no RESULT line`. Show what it

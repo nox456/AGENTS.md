@@ -1,37 +1,45 @@
 ---
 name: start-issue
-description: Set up this Claude session to work one issue in its own git worktree — confirm the issue (GitHub or Linear), check the user's existing branch, create the worktree on it through the `using-git-worktrees` skill, mark the issue In Progress in the tracker, move in, then run `write-prd` on the issue. Use when the user wants to start an issue in a worktree, work several issues in parallel, or says "start issue 42", "start LIN-123 on feat/x", "set up a worktree for this issue", "new worktree for my branch", "spin up a workspace for this ticket", or invokes /start-issue. Requires a branch the user already created (never main/master) and a session dedicated to that one issue. Never creates a branch. Stops after the PRD and leaves a hand-off record that `/work-issue` requires to continue the issue.
+description: Set up this Claude session to work one issue — confirm it (GitHub or Linear), get its workspace ready, mark it In Progress, then run `write-prd` and leave the hand-off record `/work-issue` requires. By default it creates an isolated worktree on a branch the user already created; when the user explicitly asks to work on `main` ("on main", "in the main checkout", "no worktree"), it runs in place on the default branch in the main checkout instead — clean tree, no branch switching. Use when the user wants to start an issue, work several issues in parallel, or says "start issue 42", "start LIN-123 on feat/x", "set up a worktree for this issue", "work this one on main", "spin up a workspace for this ticket", or invokes /start-issue. Requires a session dedicated to that one issue. Never creates a branch. Stops after the PRD. Does not start a PR review — that is `/start-pr-review`.
 ---
 
-# Start an issue in its own worktree
+# Start an issue in a worktree or in place
 
-Puts this session in an isolated worktree on a branch the user already created, tied to one
-issue, so several issues can run side by side, each in its own Claude session. It prevents
-three failures: work landing on `main`, a branch the user never asked for, and two issues
-mixed into one session.
+Puts this session on one issue, ready for `/work-issue`, in one of two places: an isolated
+worktree on a branch the user already created (the default), or in place in the main checkout
+on the default branch when the user explicitly asks for it. It prevents three failures: work
+landing on the default branch without the user choosing it, a branch the user never asked for,
+and two issues mixed into one session.
 
 ## Ground rules
 
 - **The user owns the branch.** Never create one: no `git branch`, no `git switch -c`, no
   `git checkout -b`, no `git worktree add -b`, and no `EnterWorktree` with `name`, which makes
   its own branch. If the branch is missing, stop and ask the user to create it.
-- **Never `main`/`master`/the default branch.** Refuse it even when the user insists. A worktree
-  on the default branch defeats the isolation.
+- **The default branch is opt-in, never a fallback.** In-place mode (Step 4) is the only way to
+  work on it, and only when the user asked for it in this conversation. Never create a worktree
+  on the default branch. Never drift in place because a branch is missing, checked out
+  elsewhere, or the change looks small.
 - **One session, one issue.** This session belongs to the issue from Step 1 onwards. If it
   already holds work on something else (edited files, another issue, another branch), stop and
   ask the user to open a fresh `claude` session and run `/start-issue` there.
 - **Worktrees only through `using-git-worktrees`.** Never run `git worktree add` yourself. That
   skill owns directory choice, the gitignore check, project setup and the baseline tests.
+- **In-place mode leaves the checkout alone.** No `git switch`, `checkout`, `stash`, `reset` or
+  `clean`, and no branch creation. A tree that is not a clean default branch is a stop, not a
+  cleanup job.
+- **Name the cost once.** In place, later commits land on the default branch with no isolation.
+  Say it in the Step 6 report; the user already chose it, so do not re-ask.
 
 ## Workflow
 
 - [ ] Step 1 — Confirm the session is dedicated
 - [ ] Step 2 — Resolve the issue
-- [ ] Step 3 — Check the branch
-- [ ] Step 4 — Create the worktree through `using-git-worktrees`
+- [ ] Step 3 — Choose the mode
+- [ ] Step 4 — Prepare the workspace: worktree or in place
 - [ ] Step 5 — Mark the issue In Progress
 - [ ] Step 6 — Move in and report
-- [ ] Step 7 — Write the PRD through `write-prd`
+- [ ] Step 7 — Write the PRD
 
 ---
 
@@ -56,9 +64,27 @@ to confirm it exists and to get its title:
 
 If the issue is closed, or the lookup fails, say so and ask before going on.
 
-### Step 3 — Check the branch
+### Step 3 — Choose the mode
 
-If the user named no branch, ask for one. Then, from the main checkout:
+Worktree is the default. In-place mode happens only when the user's own message asks for the
+default branch or for no worktree:
+
+| The user's message | Mode |
+| --- | --- |
+| Names `main`, `master`, or the default branch as the place: "on main", "in the main branch", "in the main checkout", "directly on main", "on the default branch" | In place |
+| Asks for no worktree: "no worktree", "just work here", "in place" | In place |
+| Names any other branch: "on feat/x", "start 42 on fix/login" | Worktree |
+| Names neither | Ask for a branch, and do not offer in-place. If the answer is "just use main", that is the request — use in place |
+
+In place works only on the repo's default branch. If the user names `main` but the default is
+another branch, say so before Step 4 rather than checking out anything.
+
+A feature branch that turns out missing or checked out elsewhere stays a stop. Never offer
+in-place as the way out of a failed branch check.
+
+### Step 4 — Prepare the workspace: worktree or in place
+
+**Worktree mode.** From the main checkout, check the branch:
 
 ```bash
 git show-ref --verify --quiet "refs/heads/$BRANCH" && echo local
@@ -69,14 +95,12 @@ git worktree list --porcelain
 
 | Finding | Action |
 | --- | --- |
-| `$BRANCH` is `main`, `master`, or the default branch | Refuse. Ask for a feature branch |
+| `$BRANCH` is `main`, `master`, or the default branch | Stop: Step 3 chose worktree, so the user did not ask for the default branch. Ask whether they meant in place or a feature branch. Never create a worktree on it |
 | Not local and not remote | Stop. Ask the user to create it (for example `git branch <name> main`) |
 | Remote only | Stop. Ask the user to create the local branch (`git branch --track <name> origin/<name>`). `git worktree add` would create one implicitly, and that counts as creating a branch |
 | Checked out in the main checkout | Stop. `git worktree add` refuses a branch that is checked out elsewhere. Ask the user to switch the main checkout back to the default branch first. Do not switch it yourself |
 | Already checked out in a linked worktree | Do not create another. Give the user its path and tell them to start the session there |
 | Local and free | Continue |
-
-### Step 4 — Create the worktree through `using-git-worktrees`
 
 Invoke the `using-git-worktrees` skill with the Skill tool and pass these overrides in `args`.
 They take precedence over its defaults:
@@ -92,10 +116,28 @@ Run Steps 2 and 3 (project setup, baseline tests) inside the new worktree.
 Follow that skill to the end. If it creates the worktree on a branch other than `$BRANCH`,
 stop and report it. Never `--force` anything.
 
+**In-place mode.** Run these from the main checkout. There is no worktree to absorb a mistake,
+so every check must pass:
+
+| Check | Passes when |
+| --- | --- |
+| Main checkout, not a linked worktree | `git rev-parse --absolute-git-dir` and `git rev-parse --git-common-dir` resolve (`realpath`) to the same directory |
+| On the default branch | `git branch --show-current` equals the default from `git symbolic-ref --short refs/remotes/origin/HEAD` with `origin/` removed, or `main`/`master` when `origin/HEAD` is unset |
+| Clean tree | `git status --porcelain` prints nothing |
+| No operation in progress | no `MERGE_HEAD`, `CHERRY_PICK_HEAD` or `REVERT_HEAD` (`git rev-parse -q --verify <ref>`), and no `rebase-apply`, `rebase-merge` or `BISECT_LOG` in `$(git rev-parse --absolute-git-dir)` |
+
+If one fails, stop and name it, and what the user has to do: commit or stash their own work,
+finish the merge, rebase or revert, or switch back to the default branch (in place works only
+there). Do not do any of it for them.
+
+No project setup and no baseline run: the main checkout is already the user's environment. The
+report records `Baseline: not run`.
+
 ### Step 5 — Mark the issue In Progress
 
-Do this only once the worktree exists. An earlier stop — a closed issue, a missing branch, a
-failed setup — must leave the tracker alone.
+Do this only once the workspace is ready: the worktree exists, or the in-place checks passed.
+An earlier stop — a closed issue, a missing branch, a failed check — must leave the tracker
+alone.
 
 - **Linear:** set the issue's state to `In Progress` with the Linear MCP tools' `save_issue`
   (`save_issue({ issue: "<ID>", state: "In Progress" })`). If the team named the started state
@@ -128,37 +170,45 @@ failed setup — must leave the tracker alone.
 
 ### Step 6 — Move in and report
 
-From now on, run every command and file edit in the worktree. `cd` there in Bash and use
-absolute paths under it for the Read, Edit and Write tools. The main checkout is no longer this
-session's workspace.
+In worktree mode, run every command and file edit in the worktree from now on: `cd` there in
+Bash and use absolute paths under it for the Read, Edit and Write tools. The main checkout is
+no longer this session's workspace. In-place mode stays where it is: the main checkout is the
+workspace, and nothing moves.
 
 Report:
 
 ```
 Issue:     <ID> — <title> (<url>)
+Mode:      worktree | in place on <default branch>
 Branch:    <branch>
-Worktree:  <absolute path>
+Workspace: <absolute path>
 Status:    <In Progress on the tracker | unchanged, with the reason>
-Baseline:  <tests passing | failures, as reported by using-git-worktrees>
+Baseline:  <tests passing | failures | not run — in place on the main checkout>
 ```
 
-Then, from inside the worktree, write the hand-off record. `/work-issue` refuses to run
-without it. It goes in the worktree's private git directory, so it is never committed and is
-removed along with the worktree:
+In place, add one line: later commits land on `<default branch>`, with no worktree and no
+isolation from the rest of the checkout.
+
+Then, from inside the workspace, write the hand-off record. `/work-issue` refuses to run
+without it. In a worktree it goes in the worktree's private git directory; in place it goes in
+the main checkout's `.git/`. `git status` never shows it in either mode, and there is one record
+per workspace, so a second in-place issue overwrites it:
 
 ```bash
 jq -n --arg issue "<ID>" --arg tracker "<github|linear>" --arg title "<title>" --arg url "<url>" \
-  --arg branch "<BRANCH>" --arg worktree "$(git rev-parse --show-toplevel)" --arg created "$(date +%F)" \
+  --arg branch "<BRANCH>" --arg worktree "$(git rev-parse --show-toplevel)" \
+  --arg mode "<worktree|in-place>" --arg created "$(date +%F)" \
   '{issue: $issue, tracker: $tracker, title: $title, url: $url, branch: $branch,
-    worktree: $worktree, prd: null, plan: null, created: $created}' \
+    worktree: $worktree, mode: $mode, prd: null, plan: null, created: $created}' \
   > "$(git rev-parse --absolute-git-dir)/start-issue.json"
 ```
 
 ### Step 7 — Write the PRD
 
-Still inside the worktree, invoke the `write-prd` skill with the Skill tool on the issue from
-Step 2. Pass the issue ID, title and URL in `args` so it does not ask for them again. Follow
-that skill to the end, including its review with the user.
+Still in the workspace — the worktree, or the main checkout in place — invoke the `write-prd`
+skill with the Skill tool on the issue from Step 2. Pass the issue ID, title and URL in `args`
+so it does not ask for them again. Follow that skill to the end, including its review with the
+user.
 
 When `write-prd` hands off, store the PRD's absolute path in the record:
 
@@ -167,20 +217,28 @@ f="$(git rev-parse --absolute-git-dir)/start-issue.json"
 jq --arg prd "<absolute PRD path>" '.prd = $prd' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
+In place, the PRD is an untracked file in the checkout: name it for the user's next commit.
+
 Then stop, and offer `/work-issue` as the next step. It continues from this record, in this
-session or a later one opened in the worktree. Do not start it, the implementation plan or any
-code until the user asks.
+session or a later one opened in the workspace. In place, its base is the default branch itself,
+so its review scope is empty; say so before offering it (see Gotchas). Do not start it, the
+implementation plan or any code until the user asks.
 
 ## Gotchas
 
 - `EnterWorktree` with `name` creates a new branch under `.claude/worktrees/` from
   `origin/<default>`. That is why Step 4 skips it, even though `using-git-worktrees` prefers it.
 - `git worktree add <path> <branch>` with a branch that exists only on `origin` silently creates
-  a local tracking branch. Step 3 stops before that happens.
+  a local tracking branch. Step 4 stops before that happens.
 - A user who ran `git checkout -b feat/x` has that branch checked out in the main checkout, and
   `git worktree add` fails with "already checked out". This is the most common case. Catch it in
-  Step 3, not from the error.
+  Step 4, not from the error.
 - Branch names with `/` (`feat/x`) give a nested worktree path (`.worktrees/feat/x`). That is
   expected.
 - A GitHub issue has no status outside a Project: `gh project item-edit` edits the project item,
   not the issue, and `gh` needs the `project` token scope to run it (`gh auth refresh -s project`).
+- In place gives `/work-issue` nothing to diff. When `HEAD` is the default branch,
+  `git merge-base <default> HEAD` returns `HEAD`, so its `git diff <base>...HEAD` scope is empty.
+  Warn before offering `/work-issue` from an in-place run; the worktree flow has no such problem.
+- In place runs in the user's live checkout. A dirty tree, a merge or a rebase means they are
+  mid-work elsewhere. Stop and let them finish; never stash, clean, reset or switch for them.

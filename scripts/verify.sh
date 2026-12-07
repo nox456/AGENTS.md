@@ -41,6 +41,19 @@ if "$REPO/scripts/build-agents.sh" >/dev/null; then
       bad "Claude model mismatch for $name (expected $model · $effort)"
     fi
   done
+  # The loops above compare each model against agents/models.json on both sides, so a wrong
+  # value there would still pass. Pin the planner's intended models to catch that edit.
+  if grep -qx 'model: claude-opus-5' "$REPO/.build/agents/claude/planner.md" \
+    && grep -qx 'effort: max' "$REPO/.build/agents/claude/planner.md"; then
+    ok "Claude model planner pinned — claude-opus-5 · max"
+  else
+    bad "Claude model planner pinned — expected claude-opus-5 · max"
+  fi
+  if grep -qx 'model: deepseek/deepseek-v4-pro#max' "$REPO/.build/agents/opencode/planner.md"; then
+    ok "OpenCode model planner pinned — deepseek/deepseek-v4-pro#max"
+  else
+    bad "OpenCode model planner pinned — expected deepseek/deepseek-v4-pro#max"
+  fi
 else
   bad "scripts/build-agents.sh failed"
 fi

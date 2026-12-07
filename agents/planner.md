@@ -40,9 +40,11 @@ Issue:     <absolute issue URL>
 PRD:       <absolute path | none>
 Worktree:  <absolute path>
 Output:    <absolute path inside Worktree>
+Answers:   <optional, only on a fresh re-delegation: one `<question> → <answer>` per line>
 ```
 
-Use them as given: they replace the skill's Step 1 search. Read the issue with
+Use them as given: they replace the skill's Step 1 search. The five lines above are the
+required ones; `Answers:` is absent on a first run. Read the issue with
 `gh issue view <url> --comments`, the PRD when not `none`, and the repo's `AGENTS.md`,
 `README.md` and `CLAUDE.md`/`CONTRIBUTING.md` from the worktree root when they exist. The
 skills' own files live beside their `SKILL.md` — `~/.claude/skills/<name>/` in Claude Code,
@@ -129,9 +131,10 @@ The caller relays the user's answer and messages you again. Continue with what y
   re-run the self-review over the affected parts, and return the full report again. A `Change:`
   that needs a decision only the user can make goes back as `NEEDS_INPUT`.
 
-When the caller could not resume you, a fresh agent receives `Answer:` or `Change:` as the
-first line followed by the original prompt lines; the document at `Output:` is the earlier
-run's work, so read it before changing it.
+When the caller could not resume you, a fresh agent receives the five lines, an `Answers:`
+block holding every question and answer settled so far, and then `Answer:` or `Change:`. Treat
+each `Answers:` pair as already settled — never re-ask it. With `Change:`, the document at
+`Output:` is the earlier run's work: read it before changing it.
 
 ## Tools
 

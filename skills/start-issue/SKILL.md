@@ -233,12 +233,15 @@ fallback, not a stop — unlike a missing verifier under `/work-issue`.
 3. **Relay its questions and check its report.**
    - `NEEDS_INPUT — <question · options>` — ask the user with `AskUserQuestion` using those
      options, then `SendMessage` the same agent: `Answer: <question> → <answer>`. The interview
-     arrives one question per round; relay every round, and never answer one yourself.
+     arrives one question per round; relay every round, and never answer one yourself. Keep each
+     settled pair — a fresh delegation needs them.
    - `OK` — show the report unchanged. Confirm `git status --short` lists nothing but `Output:`
      and files the session already had; the agent writes that one path only.
    - `BLOCKED — <reason>` — stop and report it; no PRD exists and the record stays `"prd": null`.
-   - The agent cannot be resumed — delegate a new `planner` with the five lines plus the
-     `Answer:` line, and say so.
+   - The agent cannot be resumed — delegate a new `planner` with the five lines, an `Answers:`
+     block holding every `<question> → <answer>` pair settled so far, and the pending `Answer:`
+     line; say so. For a review round, use `Change: <request>` instead — the existing `Output:`
+     is the draft.
 4. **Run the review here.** `Task: prd` stops after `write-prd` Step 5's self-review, so this
    session runs Step 6: read the PRD, post the save path and its section map as that step shows,
    and ask for changes as an open prompt, never with `AskUserQuestion`. Send each round back to

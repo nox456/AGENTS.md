@@ -209,8 +209,10 @@ Still in the workspace — the worktree, or the main checkout in place — the P
 `planner` agent: it runs `write-prd` in a fresh context on the planning model, and this session
 keeps only its report. When the harness's delegation tool lists no `planner` agent, invoke
 `write-prd` here with the Skill tool instead, passing the issue ID, title and URL in `args`, and
-say that you fell back. A missing planner is a fallback, not a stop — unlike a missing verifier
-under `/work-issue`.
+say that you fell back. The same fallback applies when `gh issue view` cannot resolve the issue
+URL — a Linear issue, for example — because the planner reads issues with `gh` and would return
+BLOCKED. Run `write-prd` here and name the reason. A missing planner or a non-GitHub issue is a
+fallback, not a stop — unlike a missing verifier under `/work-issue`.
 
 1. **Choose the path.** `write-prd` Step 4 would ask where to save; the agent cannot ask, so ask
    here with `AskUserQuestion`, offering the paths that skill proposes and recommending

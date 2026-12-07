@@ -54,7 +54,7 @@ is a `RESULT: BLOCKED` before anything is read or written:
 | Line | Valid when |
 | --- | --- |
 | `Task` | exactly `prd` or `plan` — there is no third task |
-| `Issue` | a URL `gh issue view` resolves; the planner reads the tracker with `gh` only |
+| `Issue` | an absolute issue URL that `gh issue view` resolves; the caller falls back in-session for any other tracker, so a non-GitHub URL is BLOCKED |
 | `PRD` | `none` for `Task: prd`; `none` or an absolute path that exists for `Task: plan` |
 | `Worktree` | an absolute directory where `git -C <Worktree> rev-parse --show-toplevel` resolves |
 | `Output` | an absolute file path that starts with `Worktree` followed by `/`, with no `.` or `..` component |

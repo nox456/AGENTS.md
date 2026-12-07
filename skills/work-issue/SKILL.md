@@ -120,8 +120,10 @@ which required step that leaves out and ask whether to drop it.
   in a fresh context on the planning model, and this session keeps only its report. When the
   harness's delegation tool lists no `planner` agent, invoke `write-implementation-plan` here
   with the Skill tool instead, passing the PRD path and the issue, follow it to the end, and say
-  that you fell back. A missing planner is a fallback, not a stop — unlike a missing verifier or
-  `implementer`.
+  that you fell back. The same fallback applies when `gh issue view` cannot resolve the record's
+  issue URL — a Linear issue, for example — because the planner reads issues with `gh` and would
+  return BLOCKED; run `write-implementation-plan` here and name the reason. A missing planner or
+  a non-GitHub issue is a fallback, not a stop — unlike a missing verifier or `implementer`.
 
   1. **Choose the path.** `write-implementation-plan` Step 4 would ask where to save; the agent
      cannot ask, so ask here with `AskUserQuestion`, offering the paths that skill proposes and

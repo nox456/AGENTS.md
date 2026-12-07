@@ -88,11 +88,13 @@ The configured models are:
 | `code-reviewer` | `claude-opus-5` · high | `deepseek/deepseek-flash#high` |
 | `implementer` | `claude-sonnet-5-5` · high | `deepseek/deepseek-flash#high` |
 | `mutation-tester` | `claude-sonnet-5-5` · medium | `deepseek/deepseek-flash#low` |
+| `planner` | `claude-opus-5` · max | `deepseek/deepseek-v4-pro#max` |
 | `refactor-reviewer` | `claude-opus-5` · high | `deepseek/deepseek-flash#high` |
 | `tester` | `claude-sonnet-5-5` · high | `deepseek/deepseek-flash#high` |
 
-`deepseek/deepseek-flash` is the OpenCode ID for the DeepSeek V4.1 Flash model; the `#high` and
-`#low` suffixes select its variant.
+`deepseek/deepseek-flash` is the OpenCode ID for the DeepSeek V4.1 Flash model, and
+`deepseek/deepseek-v4-pro` is the OpenCode ID for DeepSeek V4 Pro; the `#high`, `#low` and `#max`
+suffixes select the variant.
 
 ## Skills
 
@@ -102,7 +104,7 @@ The configured models are:
 | --- | --- | --- |
 | [write-skill](skills/write-skill/) | Authors or revises an Agent Skill against the agentskills.io spec — docs first, grounded expertise, progressive-disclosure budget, validated before hand-off. | — |
 | [start-issue](skills/start-issue/) | Sets up a dedicated session for one issue — in an existing branch's worktree by default, or in place on the default branch when you ask — marks the issue In Progress, moves in, starts the PRD, and leaves the hand-off record `/work-issue` continues from. | `using-git-worktrees`, `write-prd` |
-| [work-issue](skills/work-issue/) | Runs the workflow on an issue `start-issue` set up — plans in the session, hands each plan phase to the `implementer` agent, delegates tests, mutation testing and both reviews to the isolated agents below, relays their questions, fixes the findings code-review first, and attaches the docs to the issue. | `start-issue`, `write-implementation-plan`, `implementation-loop`, `fix-review-findings`, the five agents |
+| [work-issue](skills/work-issue/) | Runs the workflow on an issue `start-issue` set up — plans through the `planner` agent, hands each plan phase to the `implementer` agent, delegates tests, mutation testing and both reviews to the isolated agents below, relays their questions, fixes the findings code-review first, and attaches the docs to the issue. | `start-issue`, `write-implementation-plan`, `implementation-loop`, `fix-review-findings`, the six agents |
 | [start-pr-review](skills/start-pr-review/) | Sets up a dedicated session for one pull request — checks your local branch is at the PR head, creates its worktree, moves in, runs the PR review, and offers to remove the worktree afterwards. | `using-git-worktrees`, `pr-review` |
 | [write-prd](skills/write-prd/) | Interviews the requester and grounds the result in the codebase to produce a PRD with scope, numbered requirements and Given/When/Then acceptance criteria, reviewed with you before hand-off. | — |
 | [write-implementation-plan](skills/write-implementation-plan/) | Turns an issue or PRD into a technical plan: change list by layer, numbered requirements, ordered build sequence, rollback path. | `write-prd` (optional input) |
@@ -131,10 +133,12 @@ a deliberate local fork that the next update will have to be reconciled against.
 
 ## Agents
 
-Subagents that run one workflow skill each. `implementer` writes one plan phase per run, so the
-main session never holds the phase's files and diffs; the four verifiers run their skill in a
-context that did not write the code. Only `/work-issue` delegates to them; invoking any of these
-skills by hand still runs it in-session, as before. Each agent returns a
+Subagents that each run one workflow skill per call. `planner` writes one PRD or implementation
+plan per run, so the main session keeps only its report; `implementer` writes one plan phase per
+run, so the main session never holds the phase's files and diffs; the four verifiers run their
+skill in a context that did not write the code. `/start-issue` and `/work-issue` delegate the
+planning steps to `planner`, and `/work-issue` delegates the phases and the verifiers; invoking any
+of these skills by hand still runs it in-session, as before. Each agent returns a
 `RESULT: OK | NEEDS_INPUT | BLOCKED` line followed by its skill's own report.
 
 Each canonical file is generated into both harnesses with its configured model; the shared body
@@ -142,6 +146,7 @@ is identical in both.
 
 | Name | Wraps | Tools (Claude Code) | Guard modes (Claude Code) |
 | --- | --- | --- | --- |
+| [planner](agents/planner.md) | `write-prd` or `write-implementation-plan`, one document per run | Read, Grep, Glob, Bash, Edit, Write | `readonly`, `skills-read` |
 | [implementer](agents/implementer.md) | `implementation-loop`, one phase per run; runs no format, lint, typecheck or tests | Read, Grep, Glob, Bash, Edit, Write | `readonly`, `skills-read` |
 | [code-reviewer](agents/code-reviewer.md) | `code-review` | Read, Grep, Glob, Bash | `readonly`, `skills-read` |
 | [refactor-reviewer](agents/refactor-reviewer.md) | `refactor-review` | Read, Grep, Glob, Bash | `readonly`, `skills-read` |
@@ -162,7 +167,7 @@ Claude Code only. The `PreToolUse` guard turns the agents' "report only", "never
 OpenCode has no hooks. It enforces the `permissions` list in each agent's frontmatter instead:
 
 - `code-reviewer`, `refactor-reviewer`: deny all `edit`, deny every `subagent` launch.
-- `implementer`, `tester`, `mutation-tester`: deny every `subagent` launch.
+- `implementer`, `planner`, `tester`, `mutation-tester`: deny every `subagent` launch.
 - Every agent: the body's rules still cover what OpenCode's permission model cannot express —
   the read-only shell allowlist, `no-git`, `tests-only` and `src-only`.
 

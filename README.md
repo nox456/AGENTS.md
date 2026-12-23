@@ -86,11 +86,11 @@ The configured models are:
 | Agent | Claude Code | OpenCode |
 | --- | --- | --- |
 | `code-reviewer` | `claude-fable-5-2` · high | `deepseek/deepseek-flash#high` |
-| `implementer` | `claude-opus-5-5` · xhigh | `deepseek/deepseek-flash#high` |
-| `mutation-tester` | `claude-opus-5-5` · high | `deepseek/deepseek-flash#low` |
+| `implementer` | `claude-opus-5-6` · xhigh | `deepseek/deepseek-flash#high` |
+| `mutation-tester` | `claude-opus-5-6` · high | `deepseek/deepseek-flash#low` |
 | `planner` | `claude-fable-5-2` · xhigh | `deepseek/deepseek-v4-pro#max` |
-| `refactor-reviewer` | `claude-opus-5-5` · max | `deepseek/deepseek-flash#high` |
-| `tester` | `claude-opus-5-5` · max | `deepseek/deepseek-flash#high` |
+| `refactor-reviewer` | `claude-opus-5-6` · max | `deepseek/deepseek-flash#high` |
+| `tester` | `claude-opus-5-6` · max | `deepseek/deepseek-flash#high` |
 
 `deepseek/deepseek-flash` is the OpenCode ID for the DeepSeek V4.1 Flash model, and
 `deepseek/deepseek-v4-pro` is the OpenCode ID for DeepSeek V4 Pro; the `#high`, `#low` and `#max`
